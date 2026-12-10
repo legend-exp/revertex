@@ -81,13 +81,16 @@ more exact one.
 
 ## Decays with a photon
 
-With `--with-photon`, the energies are sampled from a 3D spectrum of the two
-electron energies and the energy $E_\gamma$ of a real photon. Part of the decays
-then emit a photon, as given by the spectrum. Each such decay has three
-particles: two electrons and a photon. The other decays have two electrons.
+In some models a real photon can also be emitted during the decay, for example
+when the radiative corrections to the decay are included [^devries2026]. The
+photon takes part of the decay energy and can deposit it away from the
+electrons, so it changes the energy and the topology seen by a detector.
 
-Such a spectrum comes, for example, from the radiative corrections to the decay
-[^devries2026]. The generator does not depend on how the spectrum was computed.
+With `--with-photon`, the energies are sampled from a 3D spectrum of the two
+electron energies and the photon energy $E_\gamma$. Part of the decays then emit
+a photon, as given by the spectrum. Each such decay has three particles: two
+electrons and a photon. The other decays have two electrons. The generator does
+not depend on the model used to compute the spectrum.
 
 ### Format of the 3D spectrum
 
@@ -112,7 +115,7 @@ an error otherwise (see {func}`.utils.validate_3d_spectrum`).
 7. The bins should not overlap; this is not checked. Bins not in the file are
    zero.
 
-For example, three lines of a file for ⁷⁶Ge, with energies in keV and the value
+For example, three lines of a file, with energies in keV and the value
 normalised to the fraction of decays: a 1 keV bin without a photon near the
 endpoint, and two bins with a photon:
 
