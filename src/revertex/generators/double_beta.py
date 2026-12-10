@@ -33,7 +33,6 @@ def save_double_beta_kinematics(
     seed: int | None = None,
     eunit: str = "MeV",
     with_photon: bool = False,
-    q_value: float | None = None,
 ) -> None:
     """Save the two electrons of double-beta decays to a file.
 
@@ -55,24 +54,17 @@ def save_double_beta_kinematics(
     seed
         random seed.
     eunit
-        the unit of the energies in `in_file` and of `q_value`, default MeV.
+        the unit of the energies in `in_file`, default MeV.
     with_photon
         if true, `in_file` is a spectrum of the two electron energies and the
         photon energy, and decays can emit a photon. Default false.
-    q_value
-        the Q-value of the decay, needed if and only if `with_photon` is true.
     """
-    if with_photon != (q_value is not None):
-        msg = "q_value must be given if and only if with_photon is true"
-        raise ValueError(msg)
-
     if with_photon:
         log.warning(
             "the photon direction is sampled isotropically, "
             "without its correlation with the electrons"
         )
         spectrum = utils.read_input_3d_spectrum(in_file, eunit=eunit)
-        q_kev = q_value * {"eV": 1e-3, "keV": 1.0, "MeV": 1e3}[eunit]
         msg = f"Read 3D double-beta spectrum from {in_file}: {len(spectrum.value)} bins"
     else:
         spectrum = utils.read_input_2d_spectrum(in_file, eunit=eunit)
@@ -85,7 +77,7 @@ def save_double_beta_kinematics(
     for idx, chunk in enumerate(_get_chunks(n_gen, _CHUNK_SIZE)):
         if with_photon:
             kin_ak = generate_double_beta_gamma_kinematics(
-                chunk, spectrum=spectrum, q_value=q_kev, seed=rng
+                chunk, spectrum=spectrum, seed=rng
             )
         else:
             kin_ak = generate_double_beta_kinematics(chunk, spectrum=spectrum, seed=rng)
@@ -209,21 +201,14 @@ def generate_double_beta_gamma_kinematics(
     size: int,
     *,
     spectrum: utils.Spectrum3D,
-    q_value: float,
     seed: int | np.random.Generator | None = None,
 ) -> ak.Array:
     r"""Generate double-beta decays with two electrons and, in some decays, a photon.
 
     For each decay:
 
-    1. A bin :math:`(T_1, T_2, E_\gamma)` of `spectrum` is drawn with
-       probability proportional to its value. Within the bin, :math:`T_1` and
-       :math:`T_2` are uniform and :math:`E_\gamma` follows
-       :math:`1/E_\gamma`, the shape of the soft photon spectrum. The
-       energy left for the neutrinos, :math:`u = Q - T_1 - T_2 - E_\gamma`,
-       enters the rate as :math:`u^5`. This factor changes quickly near the
-       endpoint, so it is applied within the bin by accept-reject. This keeps
-       the endpoint exact: :math:`T_1 + T_2 + E_\gamma \le Q`.
+    1. :math:`(T_1, T_2, E_\gamma)` are sampled from `spectrum`, see
+       :func:`sample_energies_3d`.
     2. The electron directions are sampled as in
        :func:`generate_double_beta_kinematics`.
     3. For decays with a photon, the photon direction is isotropic and
@@ -238,8 +223,6 @@ def generate_double_beta_gamma_kinematics(
     spectrum
         the 3D spectrum in keV, for example from
         :func:`.utils.read_input_3d_spectrum`.
-    q_value
-        the Q-value of the decay, in keV.
     seed
         random seed or random number generator.
 
@@ -248,12 +231,8 @@ def generate_double_beta_gamma_kinematics(
     An awkward array with two or three particles per decay (electron,
     electron, photon), energies in keV.
     """
-    if np.any(spectrum.t1_lo + spectrum.t2_lo + spectrum.eg_lo >= q_value):
-        msg = "the spectrum has bins above the Q-value"
-        raise ValueError(msg)
-
     rng = np.random.default_rng(seed)
-    t1, t2, eg = sample_energies_3d(size, spectrum=spectrum, q_value=q_value, seed=rng)
+    t1, t2, eg = sample_energies_3d(size, spectrum=spectrum, seed=rng)
 
     cos_theta = sample_cos_theta(-electron_beta(t1) * electron_beta(t2), seed=rng)
     sin_theta = np.sqrt(1 - cos_theta**2)
@@ -295,11 +274,14 @@ def sample_energies_3d(
     size: int,
     *,
     spectrum: utils.Spectrum3D,
-    q_value: float,
     seed: int | np.random.Generator | None = None,
 ) -> tuple[NDArray, NDArray, NDArray]:
-    r"""Sample :math:`(T_1, T_2, E_\gamma)` from a 3D spectrum, see
-    :func:`generate_double_beta_gamma_kinematics`.
+    r"""Sample :math:`(T_1, T_2, E_\gamma)` from a 3D spectrum.
+
+    A bin is drawn with probability proportional to its value, then
+    :math:`T_1`, :math:`T_2` and :math:`E_\gamma` are uniform within it. The
+    spectrum must therefore be binned finely enough that it changes little
+    within a bin, in particular near the endpoint.
 
     Parameters
     ----------
@@ -307,8 +289,6 @@ def sample_energies_3d(
         number of samples.
     spectrum
         the 3D spectrum in keV.
-    q_value
-        the Q-value of the decay, in keV.
     seed
         random seed or random number generator.
 
@@ -321,24 +301,13 @@ def sample_energies_3d(
 
     prob = spectrum.value / spectrum.value.sum()
     idx = rng.choice(len(prob), size=size, p=prob)
-    t1_lo, t2_lo = spectrum.t1_lo[idx], spectrum.t2_lo[idx]
-    eg_lo, eg_hi = spectrum.eg_lo[idx], spectrum.eg_hi[idx]
-    has_photon = eg_hi > 0
-    # largest energy for the neutrinos within the bin
-    u_max = q_value - t1_lo - t2_lo - eg_lo
 
-    t1, t2, eg = np.zeros(size), np.zeros(size), np.zeros(size)
-    todo = np.arange(size)
-    while len(todo) > 0:
-        t1[todo] = t1_lo[todo] + spectrum.step * rng.uniform(size=len(todo))
-        t2[todo] = t2_lo[todo] + spectrum.step * rng.uniform(size=len(todo))
-        lo = np.where(has_photon[todo], eg_lo[todo], 1.0)
-        hi = np.where(has_photon[todo], eg_hi[todo], 1.0)
-        u = rng.uniform(size=len(todo))
-        eg[todo] = np.where(has_photon[todo], lo * (hi / lo) ** u, 0.0)
+    def uniform(lo: NDArray, hi: NDArray) -> NDArray:
+        return lo[idx] + (hi[idx] - lo[idx]) * rng.uniform(size=size)
 
-        u_nu = q_value - t1[todo] - t2[todo] - eg[todo]
-        accept = rng.uniform(size=len(todo)) < np.clip(u_nu / u_max[todo], 0, 1) ** 5
-        todo = todo[~accept]
+    t1 = uniform(spectrum.t1_lo, spectrum.t1_hi)
+    t2 = uniform(spectrum.t2_lo, spectrum.t2_hi)
+    # zero for the bins without a photon, where eg_lo = eg_hi = 0
+    eg = uniform(spectrum.eg_lo, spectrum.eg_hi)
 
     return t1, t2, eg
