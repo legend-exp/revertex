@@ -234,7 +234,7 @@ def test_save_and_cli(tmp_path):
     assert tbl["ekin"].attrs["units"] == "keV"
 
 
-# radiative corrections: 3D spectrum (T1, T2, Eg)
+# decays with a photon: 3D spectrum (T1, T2, Eg)
 
 Q_TEST = 300.0  # keV
 PHOTON_BINS = [(0, 0), (1, 10), (10, 50), (50, 100)]  # keV, (0, 0) is no photon
@@ -326,56 +326,6 @@ def test_read_input_3d_spectrum_invalid(tmp_path, text, match):
     assert str(path) in str(err.value)
 
 
-def test_photon_angular_distribution():
-    # reference values from an independent implementation of Eqs. 90-93 of
-    # arXiv:2610.28742, checked there against the angle-integrated photon
-    # spectrum (Eq. 94)
-    for args, expected in [
-        ((800, 300, 0.3, 50, 0.5, 1.0), 5.543552161813436),
-        ((100, 1500, -0.7, 200, -0.2, 2.5), 0.29747279258475084),
-        ((1000, 800, 0.9, 10, 0.95, 0.1), 0.9519912850926052),
-    ]:
-        assert double_beta.photon_angular_distribution(*args) == pytest.approx(expected)
-
-    # not negative over all directions
-    cos_t, phi = np.meshgrid(np.linspace(-1, 1, 101), np.linspace(0, 2 * np.pi, 73))
-    for t1, t2, cos12, eg in [
-        (800, 300, 0.3, 50),
-        (20, 1900, -1, 100),
-        (500, 500, 1, 1),
-    ]:
-        g = double_beta.photon_angular_distribution(t1, t2, cos12, eg, cos_t, phi)
-        assert np.all(g >= -1e-12)
-
-
-def test_sample_photon_direction():
-    n = 40_000
-    t1, t2, cos12, eg = 800.0, 300.0, 0.3, 50.0
-    d = double_beta.sample_photon_direction(
-        np.full(n, t1), np.full(n, t2), np.full(n, cos12), np.full(n, eg), seed=2
-    )
-    assert np.allclose(np.linalg.norm(d, axis=1), 1)
-
-    # cos of the angle to electron 1, against the distribution integrated over phi
-    cos_t = np.linspace(-1, 1, 2001)
-    phi = np.linspace(0, 2 * np.pi, 721)
-    g = double_beta.photon_angular_distribution(
-        t1, t2, cos12, eg, cos_t[:, None], phi[None, :]
-    )
-    marginal = np.trapezoid(g, phi, axis=1)
-    marginal /= np.trapezoid(marginal, cos_t)
-
-    edges = np.linspace(-1, 1, 41)
-    counts, _ = np.histogram(d[:, 2], edges)
-    centres = (edges[1:] + edges[:-1]) / 2
-    expected = n * np.diff(edges) * np.interp(centres, cos_t, marginal)
-    chi2 = np.sum((counts - expected) ** 2 / expected)
-    assert chi2 / len(counts) < 1.5
-
-    # the azimuth around electron 1 is not uniform: electron 2 is at phi = 0
-    assert np.mean(d[:, 0]) > 0.05
-
-
 def test_generate_double_beta_gamma_kinematics(tmp_path):
     path = tmp_path / "spec_3d.txt"
     _write_3d_spectrum(path)
@@ -404,7 +354,7 @@ def test_generate_double_beta_gamma_kinematics(tmp_path):
     eg = ekin[has_photon][:, 2].to_numpy()
     assert np.all((eg >= 1) & (eg <= 100))
 
-    # unit directions, electron correlation as without radiative corrections
+    # unit directions, electron correlation as without a photon
     norm = np.sqrt(
         ak.flatten(arr.px) ** 2 + ak.flatten(arr.py) ** 2 + ak.flatten(arr.pz) ** 2
     )
@@ -416,12 +366,13 @@ def test_generate_double_beta_gamma_kinematics(tmp_path):
         -np.mean(beta12) / 3, abs=0.01
     )
 
-    # the photon is emitted preferentially close to an electron
+    # the photon direction is isotropic and independent of the electrons
     g = np.column_stack(
         [arr.px[has_photon][:, 2], arr.py[has_photon][:, 2], arr.pz[has_photon][:, 2]]
     )
-    cos_near = np.maximum(np.sum(g * d1[has_photon], 1), np.sum(g * d2[has_photon], 1))
-    assert np.mean(cos_near) > 0.3
+    assert np.allclose(np.mean(g, axis=0), 0, atol=0.03)
+    assert np.mean(g[:, 2] ** 2) == pytest.approx(1 / 3, abs=0.02)
+    assert np.mean(np.sum(g * d1[has_photon], 1)) == pytest.approx(0, abs=0.03)
 
 
 def test_sample_energies_3d_endpoint():
@@ -458,7 +409,7 @@ def test_generate_double_beta_gamma_errors(tmp_path):
         )
 
 
-def test_reproducible_radiative(tmp_path):
+def test_reproducible_with_photon(tmp_path):
     path = tmp_path / "spec_3d.txt"
     _write_3d_spectrum(path)
     spec = utils.read_input_3d_spectrum(str(path), eunit="keV")
@@ -472,7 +423,7 @@ def test_reproducible_radiative(tmp_path):
     assert ak.all(a.px == b.px)
 
 
-def test_save_and_cli_radiative(tmp_path):
+def test_save_and_cli_with_photon(tmp_path):
     spec = tmp_path / "spec_3d.txt.gz"
     _write_3d_spectrum(spec, photon_value=1.0)
 
@@ -490,7 +441,7 @@ def test_save_and_cli_radiative(tmp_path):
             "1000",
             "-e",
             "keV",
-            "--radiative",
+            "--with-photon",
             "--q-value",
             str(Q_TEST),
         ]
@@ -509,11 +460,11 @@ def test_save_and_cli_radiative(tmp_path):
     assert tbl["ekin"].attrs["units"] == "keV"
 
 
-def test_save_radiative_needs_q_value(tmp_path):
+def test_save_with_photon_needs_q_value(tmp_path):
     spec = tmp_path / "spec_3d.txt"
     _write_3d_spectrum(spec)
     out = str(tmp_path / "out.lh5")
     with pytest.raises(ValueError, match="q_value"):
-        double_beta.save_double_beta_kinematics(10, str(spec), out, radiative=True)
+        double_beta.save_double_beta_kinematics(10, str(spec), out, with_photon=True)
     with pytest.raises(ValueError, match="q_value"):
         double_beta.save_double_beta_kinematics(10, str(spec), out, q_value=300)
