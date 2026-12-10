@@ -171,23 +171,22 @@ def read_input_2d_spectrum(path: str, *, eunit: str = "MeV") -> hist.Hist:
 def validate_3d_spectrum(data: np.ndarray) -> None:
     r"""Check that a table is a valid spectrum of two electron energies and a photon energy.
 
-    One row per bin in :math:`(T_1, T_2, E_\gamma)`::
+    One row per bin, a box in :math:`(T_1, T_2, E_\gamma)`::
 
         T1_lo  T1_hi  T2_lo  T2_hi  Eg_lo  Eg_hi  value
 
-    The rules are:
+    Each row gives all its edges, so the bins can have any size and do not
+    need to lie on a grid. The rules are:
 
     - There are seven columns.
     - All numbers are finite.
-    - The electron bins have the same width :math:`\Delta T > 0` for both
-      electrons and all rows, and start at :math:`k \, \Delta T` with integer
-      :math:`k \ge 0`. The electron grid is therefore uniform and starts at 0.
+    - The electron edges satisfy :math:`0 \le T_\mathrm{lo} < T_\mathrm{hi}`.
     - A photon bin is either ``Eg_lo = Eg_hi = 0``, the decays without a photon,
-      or has :math:`0 < E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}`. The
-      photon bins do not overlap, but can have different widths.
+      or has :math:`0 < E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}`.
     - The values are not negative, and at least one is positive. They are the
       number of decays in the bin, in arbitrary units.
-    - Each bin appears at most once.
+
+    The bins should not overlap. This is not checked.
 
     Parameters
     ----------
@@ -207,32 +206,15 @@ def validate_3d_spectrum(data: np.ndarray) -> None:
         msg = "the spectrum contains numbers that are not finite"
         raise ValueError(msg)
 
-    # electron bins, with a tolerance for the rounding of the energies in the file
     t_lo, t_hi = data[:, [0, 2]], data[:, [1, 3]]
-    step = t_hi[0, 0] - t_lo[0, 0]
-    tol = 1e-3 * abs(step)
-    k = np.round(t_lo / step) if step > 0 else t_lo
-    if (
-        step <= 0
-        or not np.allclose(t_hi - t_lo, step, rtol=0, atol=tol)
-        or not np.allclose(t_lo, k * step, rtol=0, atol=tol)
-        or np.any(k < 0)
-    ):
-        msg = (
-            "the electron bins must have one width for both electrons and start at "
-            "integer multiples of it"
-        )
+    if np.any(t_lo < 0) or np.any(t_hi <= t_lo):
+        msg = "the electron bins must have 0 <= T_lo < T_hi"
         raise ValueError(msg)
 
-    # photon bins
-    eg = data[:, 4:6]
-    no_photon = (eg[:, 0] == 0) & (eg[:, 1] == 0)
-    if np.any(~no_photon & ~((eg[:, 0] > 0) & (eg[:, 1] > eg[:, 0]))):
+    eg_lo, eg_hi = data[:, 4], data[:, 5]
+    no_photon = (eg_lo == 0) & (eg_hi == 0)
+    if np.any(~no_photon & ~((eg_lo > 0) & (eg_hi > eg_lo))):
         msg = "a photon bin must be 0 0 (no photon) or have 0 < Eg_lo < Eg_hi"
-        raise ValueError(msg)
-    bins = np.unique(eg[~no_photon], axis=0)
-    if np.any(bins[1:, 0] < bins[:-1, 1]):
-        msg = "the photon bins overlap"
         raise ValueError(msg)
 
     value = data[:, 6]
@@ -241,12 +223,6 @@ def validate_3d_spectrum(data: np.ndarray) -> None:
         raise ValueError(msg)
     if not np.any(value > 0):
         msg = "the spectrum has no positive values"
-        raise ValueError(msg)
-
-    # each bin once: electron bin indices and photon bin lower edge
-    keys = np.column_stack([k, eg[:, 0]])
-    if len(np.unique(keys, axis=0)) != len(keys):
-        msg = "some bins appear more than once"
         raise ValueError(msg)
 
 
@@ -260,16 +236,18 @@ class Spectrum3D:
 
     t1_lo: np.ndarray
     """lower edge of the bin in :math:`T_1`."""
+    t1_hi: np.ndarray
+    """upper edge of the bin in :math:`T_1`."""
     t2_lo: np.ndarray
     """lower edge of the bin in :math:`T_2`."""
+    t2_hi: np.ndarray
+    """upper edge of the bin in :math:`T_2`."""
     eg_lo: np.ndarray
     r"""lower edge of the bin in :math:`E_\gamma`."""
     eg_hi: np.ndarray
     r"""upper edge of the bin in :math:`E_\gamma`."""
     value: np.ndarray
     """number of decays in the bin, in arbitrary units."""
-    step: float
-    """width of the electron bins."""
 
 
 def read_input_3d_spectrum(path: str, *, eunit: str = "MeV") -> Spectrum3D:
@@ -302,14 +280,7 @@ def read_input_3d_spectrum(path: str, *, eunit: str = "MeV") -> Spectrum3D:
     data = data[data[:, 6] > 0]
     energy = data[:, :6] * factors[eunit]
 
-    return Spectrum3D(
-        t1_lo=energy[:, 0],
-        t2_lo=energy[:, 2],
-        eg_lo=energy[:, 4],
-        eg_hi=energy[:, 5],
-        value=data[:, 6],
-        step=float(energy[0, 1] - energy[0, 0]),
-    )
+    return Spectrum3D(*energy.T, value=data[:, 6])
 
 
 def find_mother_physical_volumes(

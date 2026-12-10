@@ -110,7 +110,7 @@ def cli(args=None) -> None:
         "-e",
         default="MeV",
         type=str,
-        help="Unit of the energies in the input file and of --q-value (default: MeV)",
+        help="Unit of the energies in the input file (default: MeV)",
     )
     double_beta_parser.add_argument(
         "--with-photon",
@@ -119,12 +119,6 @@ def cli(args=None) -> None:
             "The input file is a 3D spectrum of the two electron energies and the "
             "photon energy, and decays can emit a photon"
         ),
-    )
-    double_beta_parser.add_argument(
-        "--q-value",
-        type=float,
-        default=None,
-        help="Q-value of the decay, in the unit of --eunit (needed with --with-photon)",
     )
 
     hpge_surface_parser = subparsers.add_parser(
@@ -472,7 +466,6 @@ def cli(args=None) -> None:
             seed=args.seed,
             eunit=args.eunit,
             with_photon=args.with_photon,
-            q_value=args.q_value,
         )
 
     elif args.command == "axion-kin":

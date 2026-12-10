@@ -97,43 +97,49 @@ an error otherwise (see {func}`.utils.validate_3d_spectrum`).
 
 1. It is a text file, optionally gzip compressed (`.txt.gz`). Lines starting
    with `#` are comments.
-2. Each line is one bin, with seven columns separated by spaces:
-   `T1_lo  T1_hi  T2_lo  T2_hi  Eg_lo  Eg_hi  value`.
-3. The electron bins have the same width $\Delta T$ for both electrons and all
-   lines, and start at integer multiples of $\Delta T$, from 0.
+2. Each line is one bin, a box in $(T_1, T_2, E_\gamma)$, with seven columns
+   separated by spaces: `T1_lo  T1_hi  T2_lo  T2_hi  Eg_lo  Eg_hi  value`.
+3. Each line gives all the edges of its bin, so the bins can have any size and
+   do not need to lie on a grid. The electron edges satisfy $0 \le T_\mathrm{lo}
+   < T_\mathrm{hi}$.
 4. The photon bin `Eg_lo = Eg_hi = 0` holds the decays without a photon, or with
    a photon below a cut $k_c$ that is too soft to matter. Its energy is then
    carried by the neutrinos. The other photon bins have $0 <
-   E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}$. They do not overlap, but
-   can have different widths, for example logarithmic at low energy.
+   E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}$.
 5. The energies are in MeV, unless another unit is given with `--eunit`.
 6. `value` is the number of decays in the bin, in arbitrary units. It must be a
    finite number and not negative, and at least one value must be positive.
-7. Each bin appears at most once. Bins not in the file are zero. Bins with
-   $T_{1,\mathrm{lo}} + T_{2,\mathrm{lo}} + E_{\gamma,\mathrm{lo}}$ at or above
-   the Q-value are not allowed.
+7. The bins should not overlap; this is not checked. Bins not in the file are
+   zero.
 
-For example, three lines of a file for ⁷⁶Ge, with energies in keV, 10 keV
-electron bins, $k_c = 1$ keV and the value normalised to the fraction of decays:
+For example, three lines of a file for ⁷⁶Ge, with energies in keV and the value
+normalised to the fraction of decays: a 1 keV bin without a photon near the
+endpoint, and two bins with a photon:
 
 ```text
-0 10 0 10 0 0 1.415683e-04
-0 10 0 10 1 1.4678 2.984191e-09
-0 10 0 10 1.4678 2.15443 2.980030e-09
+0 1 2001 2002 0 0 7.915798e-14
+500 510 300 310 1 1.4678 1.768124e-07
+500 510 300 310 20 30 1.714858e-07
 ```
 
-The Q-value must be given with `--q-value`, in the unit of `--eunit`. The
-spectrum itself is not provided with revertex.
+The spectrum itself is not provided with revertex.
 
 ### Sampling
 
 The generator draws a bin with probability proportional to its value. Within the
-bin, $T_1$ and $T_2$ are uniform and $E_\gamma$ follows $1/E_\gamma$, the shape
-of the soft photon spectrum. The neutrinos carry the energy $u = Q - T_1 - T_2 -
-E_\gamma$, and the rate contains the factor $u^5$. Near the endpoint this factor
-changes strongly within a bin, so the generator applies it within the bin by
-accept-reject. Energy is therefore conserved exactly: $T_1 + T_2 + E_\gamma \le
-Q$.
+bin, $T_1$, $T_2$ and $E_\gamma$ are uniform.
+
+:::{warning}
+
+The spectrum must be binned finely enough that it changes little within a bin,
+otherwise the sampled spectrum is distorted. This matters most near the
+endpoint, where the energy left for the neutrinos, $u = Q - T_1 - T_2 -
+E_\gamma$, is small: the rate is proportional to $u^5$, and a bin wider than a
+small fraction of $u$ distorts the spectrum and can give $T_1 + T_2 + E_\gamma >
+Q$. Since each bin has its own size, fine bins can be used near the endpoint and
+coarse bins elsewhere.
+
+:::
 
 The electron directions are sampled as in decays without a photon (see
 {ref}`Angular correlation <double-beta-angular>`). The photon direction is
@@ -160,14 +166,13 @@ depends on the direction of the photon relative to the electrons.
     --out-file 76Ge_2vbb.lh5
 ```
 
-| option               | default | description                                              |
-| -------------------- | ------- | -------------------------------------------------------- |
-| `--input-file`, `-i` | —       | text file with the 2D spectrum                           |
-| `--eunit`, `-e`      | `MeV`   | unit of the energies in the file: `eV`, `keV`, `MeV`     |
-| `--n-events`, `-n`   | —       | number of decays                                         |
-| `--out-file`, `-o`   | —       | output LH5 file                                          |
-| `--with-photon`      | off     | 3D spectrum, decays can emit a photon                    |
-| `--q-value`          | —       | Q-value, in the unit of `--eunit` (with `--with-photon`) |
+| option               | default | description                                          |
+| -------------------- | ------- | ---------------------------------------------------- |
+| `--input-file`, `-i` | —       | text file with the 2D spectrum                       |
+| `--eunit`, `-e`      | `MeV`   | unit of the energies in the file: `eV`, `keV`, `MeV` |
+| `--n-events`, `-n`   | —       | number of decays                                     |
+| `--out-file`, `-o`   | —       | output LH5 file                                      |
+| `--with-photon`      | off     | 3D spectrum, decays can emit a photon                |
 
 The seed is the global option `--seed`, given before `double-beta-kin`.
 
@@ -176,7 +181,7 @@ With a photon, for a 3D spectrum in keV:
 ```console
 > revertex --seed 42 double-beta-kin \
     --input-file 76Ge_3d.txt.gz --eunit keV \
-    --with-photon --q-value 2039.061 \
+    --with-photon \
     --n-events 1000000 \
     --out-file 76Ge_2vbb_photon.lh5
 ```
@@ -204,7 +209,6 @@ double_beta.save_double_beta_kinematics(
     seed=42,
     eunit="keV",
     with_photon=True,
-    q_value=2039.061,
 )
 ```
 

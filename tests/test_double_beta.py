@@ -240,27 +240,18 @@ Q_TEST = 300.0  # keV
 PHOTON_BINS = [(0, 0), (1, 10), (10, 50), (50, 100)]  # keV, (0, 0) is no photon
 
 
-def _write_3d_spectrum(path, *, step=20.0, q=Q_TEST, scale=1.0, photon_value=0.1):
-    """Write a 3D spectrum in keV / `scale`: value 1 without photon, `photon_value`
-    with a photon, only bins with T1_lo + T2_lo + Eg_lo below `q`."""
+def _write_3d_spectrum(path, *, q=Q_TEST, scale=1.0, photon_value=0.1):
+    """Write a 3D spectrum in keV / `scale`, with bins of different sizes: 10 keV
+    electron bins without photon (value 1), 20 keV with a photon (value
+    `photon_value`). Only bins with T1_lo + T2_lo + Eg_lo below `q`."""
     rows = []
-    n = int(q // step)
-    for i in range(n):
-        for j in range(n):
-            for lo, hi in PHOTON_BINS:
-                if (i + j) * step + lo < q:
-                    value = 1.0 if hi == 0 else photon_value
-                    rows.append(
-                        [
-                            i * step,
-                            (i + 1) * step,
-                            j * step,
-                            (j + 1) * step,
-                            lo,
-                            hi,
-                            value,
-                        ]
-                    )
+    for lo, hi in PHOTON_BINS:
+        step = 10.0 if hi == 0 else 20.0
+        value = 1.0 if hi == 0 else photon_value
+        for t1 in np.arange(0, q, step):
+            for t2 in np.arange(0, q, step):
+                if t1 + t2 + lo < q:
+                    rows.append([t1, t1 + step, t2, t2 + step, lo, hi, value])
     data = np.array(rows)
     data[:, :6] /= scale
     text = "# T1_lo T1_hi T2_lo T2_hi Eg_lo Eg_hi value\n" + "\n".join(
@@ -281,14 +272,19 @@ def test_read_input_3d_spectrum(tmp_path, name):
     data = _write_3d_spectrum(path, scale=1e3)  # file in MeV
 
     spec = utils.read_input_3d_spectrum(str(path))
-    assert spec.step == pytest.approx(20)
     assert len(spec.value) == len(data)
     assert np.allclose(spec.t1_lo, data[:, 0] * 1e3)
+    assert np.allclose(spec.t1_hi, data[:, 1] * 1e3)
+    assert np.allclose(spec.t2_hi, data[:, 3] * 1e3)
     assert np.allclose(spec.eg_hi, data[:, 5] * 1e3)
     assert set(np.round(spec.eg_lo, 6)) == {0, 1, 10, 50}
+    # electron bins of 10 keV without photon and 20 keV with a photon
+    width = spec.t1_hi - spec.t1_lo
+    assert np.allclose(width[spec.eg_hi == 0], 10)
+    assert np.allclose(width[spec.eg_hi > 0], 20)
 
     spec_kev = utils.read_input_3d_spectrum(str(path), eunit="keV")
-    assert spec_kev.step == pytest.approx(0.02)
+    assert np.allclose(spec_kev.t1_hi, data[:, 1])
 
 
 def test_read_input_3d_spectrum_drops_empty_bins(tmp_path):
@@ -304,18 +300,15 @@ def test_read_input_3d_spectrum_drops_empty_bins(tmp_path):
     [
         ("0 10 0 10 0 0\n", "7 columns"),
         ("0 10 0 10 0 0 nan\n", "not finite"),
-        # electron bins of different widths, or not on the grid
-        ("0 10 0 20 0 0 1\n", "one width"),
-        ("5 15 0 10 0 0 1\n", "one width"),
-        ("-10 0 0 10 0 0 1\n", "one width"),
-        ("10 0 0 10 0 0 1\n", "one width"),
+        # electron edges
+        ("-10 0 0 10 0 0 1\n", "0 <= T_lo < T_hi"),
+        ("10 0 0 10 0 0 1\n", "0 <= T_lo < T_hi"),
+        ("0 10 5 5 0 0 1\n", "0 <= T_lo < T_hi"),
         # photon bins
         ("0 10 0 10 0 5 1\n", "0 < Eg_lo < Eg_hi"),
         ("0 10 0 10 5 5 1\n", "0 < Eg_lo < Eg_hi"),
-        ("0 10 0 10 1 5 1\n0 10 0 10 4 8 1\n", "overlap"),
         ("0 10 0 10 0 0 -1\n", "negative"),
         ("0 10 0 10 0 0 0\n", "no positive"),
-        ("0 10 0 10 1 5 1\n0 10 0 10 1 5 2\n", "more than once"),
     ],
 )
 def test_read_input_3d_spectrum_invalid(tmp_path, text, match):
@@ -332,9 +325,7 @@ def test_generate_double_beta_gamma_kinematics(tmp_path):
     spec = utils.read_input_3d_spectrum(str(path), eunit="keV")
 
     n = 40_000
-    arr = double_beta.generate_double_beta_gamma_kinematics(
-        n, spectrum=spec, q_value=Q_TEST, seed=4
-    )
+    arr = double_beta.generate_double_beta_gamma_kinematics(n, spectrum=spec, seed=4)
     assert len(arr) == n
 
     n_part = ak.num(arr.ekin).to_numpy()
@@ -348,9 +339,9 @@ def test_generate_double_beta_gamma_kinematics(tmp_path):
     assert np.all(pid[:, 1].to_numpy() == 11)
     assert np.all(pid[has_photon][:, 2].to_numpy() == 22)
 
-    # energy is conserved, photon energies within the photon bins
+    # energies within the bins: T1 + T2 + Eg below Q plus the bin widths
     ekin = arr.ekin
-    assert np.all(ak.sum(ekin, axis=1).to_numpy() <= Q_TEST)
+    assert np.all(ak.sum(ekin, axis=1).to_numpy() < Q_TEST + 40 + 50)
     eg = ekin[has_photon][:, 2].to_numpy()
     assert np.all((eg >= 1) & (eg <= 100))
 
@@ -375,50 +366,35 @@ def test_generate_double_beta_gamma_kinematics(tmp_path):
     assert np.mean(np.sum(g * d1[has_photon], 1)) == pytest.approx(0, abs=0.03)
 
 
-def test_sample_energies_3d_endpoint():
-    # one bin without photon that crosses the endpoint: T1 + T2 <= Q, and the
-    # neutrino factor (Q - T1 - T2)^5 pushes the events away from it
+def test_sample_energies_3d():
+    # two bins of different sizes, one with a photon: energies uniform in each
     spec = utils.Spectrum3D(
-        t1_lo=np.array([140.0]),
-        t2_lo=np.array([140.0]),
-        eg_lo=np.array([0.0]),
-        eg_hi=np.array([0.0]),
-        value=np.array([1.0]),
-        step=20.0,
+        t1_lo=np.array([0.0, 100.0]),
+        t1_hi=np.array([1.0, 140.0]),
+        t2_lo=np.array([200.0, 0.0]),
+        t2_hi=np.array([210.0, 20.0]),
+        eg_lo=np.array([0.0, 10.0]),
+        eg_hi=np.array([0.0, 50.0]),
+        value=np.array([3.0, 1.0]),
     )
-    t1, t2, eg = double_beta.sample_energies_3d(
-        100_000, spectrum=spec, q_value=Q_TEST, seed=1
-    )
-    assert np.all(eg == 0)
-    assert np.all(t1 + t2 <= Q_TEST)
-    assert np.all((t1 >= 140) & (t1 < 160))
+    t1, t2, eg = double_beta.sample_energies_3d(100_000, spectrum=spec, seed=1)
 
-    # T1 + T2 has a triangular density in the bin, so u = Q - T1 - T2 has density
-    # (20 - u) u^5 for u in [0, 20] keV, with mean 15 keV
-    u = Q_TEST - t1 - t2
-    assert np.mean(u) == pytest.approx(15, abs=0.1)
-
-
-def test_generate_double_beta_gamma_errors(tmp_path):
-    path = tmp_path / "spec_3d.txt"
-    _write_3d_spectrum(path)
-    spec = utils.read_input_3d_spectrum(str(path), eunit="keV")
-    with pytest.raises(ValueError, match="above the Q-value"):
-        double_beta.generate_double_beta_gamma_kinematics(
-            10, spectrum=spec, q_value=200, seed=1
-        )
+    first = eg == 0
+    assert np.mean(first) == pytest.approx(0.75, abs=0.005)
+    assert np.all((t1[first] >= 0) & (t1[first] < 1))
+    assert np.all((t2[first] >= 200) & (t2[first] < 210))
+    assert np.all((t1[~first] >= 100) & (t1[~first] < 140))
+    assert np.all((eg[~first] >= 10) & (eg[~first] < 50))
+    assert np.mean(t1[~first]) == pytest.approx(120, abs=0.3)
+    assert np.mean(eg[~first]) == pytest.approx(30, abs=0.3)
 
 
 def test_reproducible_with_photon(tmp_path):
     path = tmp_path / "spec_3d.txt"
     _write_3d_spectrum(path)
     spec = utils.read_input_3d_spectrum(str(path), eunit="keV")
-    a = double_beta.generate_double_beta_gamma_kinematics(
-        500, spectrum=spec, q_value=Q_TEST, seed=7
-    )
-    b = double_beta.generate_double_beta_gamma_kinematics(
-        500, spectrum=spec, q_value=Q_TEST, seed=7
-    )
+    a = double_beta.generate_double_beta_gamma_kinematics(500, spectrum=spec, seed=7)
+    b = double_beta.generate_double_beta_gamma_kinematics(500, spectrum=spec, seed=7)
     assert ak.all(a.ekin == b.ekin)
     assert ak.all(a.px == b.px)
 
@@ -442,8 +418,6 @@ def test_save_and_cli_with_photon(tmp_path):
             "-e",
             "keV",
             "--with-photon",
-            "--q-value",
-            str(Q_TEST),
         ]
     )
     tbl = lh5.read("vtx/kin", str(out))
@@ -458,13 +432,3 @@ def test_save_and_cli_with_photon(tmp_path):
     assert np.all(pid[n_part == 3] == 11)
     assert np.sum(pid == 22) == np.sum(n_part == 3)
     assert tbl["ekin"].attrs["units"] == "keV"
-
-
-def test_save_with_photon_needs_q_value(tmp_path):
-    spec = tmp_path / "spec_3d.txt"
-    _write_3d_spectrum(spec)
-    out = str(tmp_path / "out.lh5")
-    with pytest.raises(ValueError, match="q_value"):
-        double_beta.save_double_beta_kinematics(10, str(spec), out, with_photon=True)
-    with pytest.raises(ValueError, match="q_value"):
-        double_beta.save_double_beta_kinematics(10, str(spec), out, q_value=300)
