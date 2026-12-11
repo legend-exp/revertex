@@ -110,10 +110,9 @@ an error otherwise (see {func}`.utils.validate_3d_spectrum`).
    carried by the neutrinos. The other photon bins have $0 <
    E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}$.
 5. The energies are in MeV, unless another unit is given with `--eunit`.
-6. `value` is the number of decays in the bin, in arbitrary units: only the
-   ratios between bins matter. It must be a finite number and not negative, and
-   at least one value must be positive. See
-   {ref}`What the value means <double-beta-3d-value>`.
+6. `value` is the number of decays in the bin (the rate integrated over the bin,
+   not a density), in arbitrary units. It must be a finite number and not
+   negative, and at least one value must be positive.
 7. The bins should not overlap; this is not checked. Bins not in the file are
    zero.
 
@@ -129,36 +128,10 @@ endpoint, and two bins with a photon:
 
 The spectrum itself is not provided with revertex.
 
-(double-beta-3d-value)=
-
-### What the value means
-
-The value of a bin is the decay rate integrated over the bin, not the rate per
-unit energy at a point. For a bin with a photon,
-
-$$
-\mathrm{value} \propto
-\int_{T_{1,\mathrm{lo}}}^{T_{1,\mathrm{hi}}} \int_{T_{2,\mathrm{lo}}}^{T_{2,\mathrm{hi}}}
-\int_{E_{\gamma,\mathrm{lo}}}^{E_{\gamma,\mathrm{hi}}}
-\frac{d^3\Gamma}{dT_1\,dT_2\,dE_\gamma}\,dE_\gamma\,dT_2\,dT_1 ,
-$$
-
-and for a bin without a photon (`Eg_lo = Eg_hi = 0`), the rate of decays without
-a photon above $k_c$ integrated over $T_1$ and $T_2$. All bins share the same
-factor, for example the fraction of all decays as in the example above.
-
-The generator draws each bin with probability value / (sum of all values), and
-does not multiply by the size of the bin. A larger bin must therefore have a
-larger value for the same rate per unit energy. A spectrum given as a density,
-such as the values at grid points of the 2D format, must first be multiplied by
-the bin volume $\Delta T_1\,\Delta T_2\,\Delta E_\gamma$ (or $\Delta T_1\,\Delta
-T_2$ for the bins without a photon). Otherwise bins of different sizes get the
-wrong weights.
-
 ### Sampling
 
-The generator draws a bin with probability proportional to its value, its share
-of all decays. Within the bin, $T_1$, $T_2$ and $E_\gamma$ are uniform.
+The generator draws a bin with probability proportional to its value. Within the
+bin, $T_1$, $T_2$ and $E_\gamma$ are uniform.
 
 :::{warning}
 
