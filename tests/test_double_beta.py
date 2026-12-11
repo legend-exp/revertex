@@ -307,6 +307,10 @@ def test_read_input_3d_spectrum_drops_empty_bins(tmp_path):
         # photon bins
         ("0 10 0 10 0 5 1\n", "0 < Eg_lo < Eg_hi"),
         ("0 10 0 10 5 5 1\n", "0 < Eg_lo < Eg_hi"),
+        # overlapping bins: same bin twice, nested, overlapping photon bins
+        ("0 10 0 10 1 5 1\n0 10 0 10 1 5 2\n", "overlap"),
+        ("0 10 0 10 0 0 1\n2 4 2 4 0 0 1\n", "overlap"),
+        ("0 10 0 10 1 5 1\n5 15 5 15 1 5 1\n0 10 0 10 4 8 1\n", "overlap"),
         ("0 10 0 10 0 0 -1\n", "negative"),
         ("0 10 0 10 0 0 0\n", "no positive"),
     ],
@@ -317,6 +321,44 @@ def test_read_input_3d_spectrum_invalid(tmp_path, text, match):
     with pytest.raises(ValueError, match=match) as err:
         utils.read_input_3d_spectrum(str(path), eunit="keV")
     assert str(path) in str(err.value)
+
+
+def test_read_input_3d_spectrum_bins_of_different_sizes(tmp_path):
+    # a 2 keV bin and 1 keV bins that tile the rest of [0, 3] x [0, 3], a photon
+    # bin with the same electron edges, and bins that only touch
+    path = tmp_path / "spec_3d.txt"
+    path.write_text(
+        "0 2 0 2 0 0 4\n2 3 0 1 0 0 1\n2 3 1 2 0 0 1\n0 1 2 3 0 0 1\n"
+        "1 2 2 3 0 0 1\n2 3 2 3 0 0 1\n0 2 0 2 1 5 1\n0 2 0 2 5 6 1\n"
+    )
+    spec = utils.read_input_3d_spectrum(str(path), eunit="keV")
+    assert len(spec.value) == 8
+
+
+def test_boxes_overlap():
+    def overlap(boxes):
+        b = np.array(boxes, dtype=float)
+        return utils._boxes_overlap(b[:, 0::2], b[:, 1::2])
+
+    # touching on a face, edge or corner is not an overlap
+    assert not overlap([[0, 1, 0, 1, 0, 1], [1, 2, 0, 1, 0, 1], [1, 2, 1, 2, 1, 2]])
+    # crossing bars, nested boxes, shared corner volume
+    assert overlap([[0, 3, 1, 2, 0, 1], [1, 2, 0, 3, 0, 1]])
+    assert overlap([[0, 4, 0, 4, 0, 4], [1, 2, 1, 2, 1, 2]])
+    assert overlap([[0, 2, 0, 2, 0, 2], [1, 3, 1, 3, 1, 3]])
+
+    # random boxes on a small grid, against a comparison of all pairs
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        n = rng.integers(2, 12)
+        lo = rng.integers(0, 6, (n, 3)).astype(float)
+        hi = lo + rng.integers(1, 4, (n, 3))
+        expected = any(
+            np.all(np.maximum(lo[i], lo[j]) < np.minimum(hi[i], hi[j]))
+            for i in range(n)
+            for j in range(i + 1, n)
+        )
+        assert utils._boxes_overlap(lo, hi) == expected
 
 
 def test_generate_double_beta_gamma_kinematics(tmp_path):

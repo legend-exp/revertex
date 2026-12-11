@@ -113,8 +113,7 @@ an error otherwise (see {func}`.utils.validate_3d_spectrum`).
 6. `value` is the number of decays in the bin (the rate integrated over the bin,
    not a density), in arbitrary units. It must be a finite number and not
    negative, and at least one value must be positive.
-7. The bins should not overlap; this is not checked. Bins not in the file are
-   zero.
+7. No two bins overlap; they may touch. Bins not in the file are zero.
 
 For example, three lines of a file, with energies in keV and the value
 normalised to the fraction of decays: a 1 keV bin without a photon near the
