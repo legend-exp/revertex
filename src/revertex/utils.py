@@ -187,8 +187,8 @@ def validate_3d_spectrum(data: np.ndarray) -> None:
       number of decays in the bin, in arbitrary units: the rate integrated over
       the bin, not a density. Bins of different sizes are compared by their
       values only.
-
-    The bins should not overlap. This is not checked.
+    - No two bins overlap. Bins may touch, and a bin without a photon never
+      overlaps a bin with a photon. See :func:`_boxes_overlap`.
 
     Parameters
     ----------
@@ -226,6 +226,64 @@ def validate_3d_spectrum(data: np.ndarray) -> None:
     if not np.any(value > 0):
         msg = "the spectrum has no positive values"
         raise ValueError(msg)
+
+    # the bins without a photon get the photon interval [-1, 0], below all others
+    eg_lo = np.where(no_photon, -1.0, eg_lo)
+    lo = np.column_stack([eg_lo, data[:, 0], data[:, 2]])
+    hi = np.column_stack([eg_hi, data[:, 1], data[:, 3]])
+    if _boxes_overlap(lo, hi):
+        msg = "some bins overlap"
+        raise ValueError(msg)
+
+
+def _boxes_overlap(lo: np.ndarray, hi: np.ndarray) -> bool:
+    r"""Check whether any two boxes overlap.
+
+    Box :math:`i` covers :math:`[\mathrm{lo}_{ik}, \mathrm{hi}_{ik}]` in each
+    dimension :math:`k`, with :math:`\mathrm{lo}_{ik} < \mathrm{hi}_{ik}`. Two
+    boxes overlap if they share a volume larger than zero; boxes that only touch
+    do not overlap.
+
+    The boxes are cut, one dimension at a time except the last, into strips at
+    the edges of the boxes in the same strip of the previous dimensions. Within
+    a final strip the boxes are intervals in the last dimension: sorted by their
+    lower edge, two boxes overlap if and only if some interval starts before the
+    previous one ends. The time grows with the number of strips each box is cut
+    into, which is small for spectra with a regular binning.
+
+    Parameters
+    ----------
+    lo, hi
+        arrays with shape `(n, d)` of the lower and upper edges.
+    """
+    row = np.arange(len(lo))
+    strip = np.zeros(len(lo), dtype=np.int64)
+
+    for k in range(lo.shape[1] - 1):
+        edge_lo, edge_hi = lo[row, k], hi[row, k]
+
+        # edges in each strip, as integer keys: strip * n_values + rank of the edge
+        values, rank = np.unique(
+            np.concatenate([edge_lo, edge_hi]), return_inverse=True
+        )
+        n_val = len(values)
+        rank_lo, rank_hi = rank[: len(row)], rank[len(row) :]
+        keys = np.unique(
+            np.concatenate([strip * n_val + rank_lo, strip * n_val + rank_hi])
+        )
+
+        # the new strips of each box: from its lower to its upper edge
+        first = np.searchsorted(keys, strip * n_val + rank_lo)
+        n_cut = np.searchsorted(keys, strip * n_val + rank_hi) - first
+        start = np.repeat(np.cumsum(n_cut) - n_cut, n_cut)
+        strip = np.repeat(first, n_cut) + np.arange(n_cut.sum()) - start
+        row = np.repeat(row, n_cut)
+
+    edge_lo, edge_hi = lo[row, -1], hi[row, -1]
+    order = np.lexsort((edge_lo, strip))
+    strip, edge_lo, edge_hi = strip[order], edge_lo[order], edge_hi[order]
+
+    return bool(np.any((strip[1:] == strip[:-1]) & (edge_lo[1:] < edge_hi[:-1])))
 
 
 @dataclass(frozen=True)
