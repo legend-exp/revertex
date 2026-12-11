@@ -184,7 +184,9 @@ def validate_3d_spectrum(data: np.ndarray) -> None:
     - A photon bin is either ``Eg_lo = Eg_hi = 0``, the decays without a photon,
       or has :math:`0 < E_{\gamma,\mathrm{lo}} < E_{\gamma,\mathrm{hi}}`.
     - The values are not negative, and at least one is positive. They are the
-      number of decays in the bin, in arbitrary units.
+      number of decays in the bin, in arbitrary units: the rate integrated over
+      the bin, not a density. Bins of different sizes are compared by their
+      values only.
 
     The bins should not overlap. This is not checked.
 
@@ -247,7 +249,7 @@ class Spectrum3D:
     eg_hi: np.ndarray
     r"""upper edge of the bin in :math:`E_\gamma`."""
     value: np.ndarray
-    """number of decays in the bin, in arbitrary units."""
+    """number of decays in the bin (the rate integrated over the bin, not a density), in arbitrary units."""
 
 
 def read_input_3d_spectrum(path: str, *, eunit: str = "MeV") -> Spectrum3D:

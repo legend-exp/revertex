@@ -278,7 +278,8 @@ def sample_energies_3d(
 ) -> tuple[NDArray, NDArray, NDArray]:
     r"""Sample :math:`(T_1, T_2, E_\gamma)` from a 3D spectrum.
 
-    A bin is drawn with probability proportional to its value, then
+    A bin is drawn with probability proportional to its value, the number of
+    decays in the bin (not a density, so the bin size is not applied again), then
     :math:`T_1`, :math:`T_2` and :math:`E_\gamma` are uniform within it. The
     spectrum must therefore be binned finely enough that it changes little
     within a bin, in particular near the endpoint.
