@@ -42,6 +42,7 @@ dependencies = [
     "reboost",
     "dbetto",
     "matplotlib",
+    "mute-sampler >=0.1.0",
 ]
 dynamic = [
     "version",
