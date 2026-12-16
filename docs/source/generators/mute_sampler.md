@@ -169,6 +169,12 @@ chunk, unlike the other _revertex_ generators. The MUTE flux calculation that
 precedes the sampling is the expensive part, and a chunk loop would repeat it
 for each chunk.
 
+MUTE and MUTE-Sampler keep their options in module variables. Each call resets
+both to their defaults first, so two calls in one Python process do not affect
+each other, and an option that is left unset always means the MUTE default. The
+reset also drops the flux tensor that MUTE caches. A scan in one process
+therefore repeats the flux calculation for every point.
+
 ## API reference
 
 ```{eval-rst}

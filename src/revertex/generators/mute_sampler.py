@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -67,7 +68,9 @@ def generate_mute_primaries(
     out_file
         Path to the output LH5 file.
     seed
-        Seed for the random number generator of MUTE-Sampler.
+        Seed for the random number generator of MUTE-Sampler. A seed is drawn
+        at random when this is ``None``. The seed that was used always goes to
+        the output file.
     lab
         Name of the laboratory.
     overburden
@@ -98,6 +101,12 @@ def generate_mute_primaries(
         Surface flux options for MUTE: ``model``, ``primary_model``,
         ``interaction_model``, ``atmosphere``, ``location`` and ``month``.
     """
+    # an unset seed is drawn here, not in MUTE-Sampler, so that the run reports
+    # it and writes it to the output file. Two runs are then independent.
+    if seed is None:
+        seed = secrets.randbelow(2**32)
+        log.info("No seed was given. Drew %d.", seed)
+
     _check_options(overburden, mountain, flux_kwargs)
 
     Path(out_file).parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +172,7 @@ def _check_options(
 
 def _sample(
     n_muons: int,
-    seed: int | None,
+    seed: int,
     *,
     lab: str | None,
     overburden: str | None,
@@ -181,14 +190,24 @@ def _sample(
 ) -> Any:
     """Set the MUTE options and return the sampled muons.
 
-    MUTE and MUTE-Sampler are configured through global state, so the setters
-    must run before the sampling. They are imported here and not at the top of
-    the module, because MUTE pulls in MCEq and PROPOSAL, which are slow to
-    import, and ``revertex --help`` must not pay for that.
+    MUTE and MUTE-Sampler keep their options in module variables, so the setters
+    must run before the sampling. The reset at the start is what makes an option
+    that is ``None`` mean the MUTE default, and not the value of an earlier call
+    in the same process. The reset also drops the flux tensor that MUTE caches,
+    so every call pays the flux calculation again.
+
+    MUTE is imported here and not at the top of the module, because it pulls in
+    MCEq and PROPOSAL, which are slow to import, and ``revertex --help`` must
+    not pay for that.
     """
     import mute.constants as mtc  # noqa: PLC0415
     import mute_sampler.constants as mtsc  # noqa: PLC0415
     import mute_sampler.sampling as mtss  # noqa: PLC0415
+
+    # these reset every option to its default. They must run before the setters
+    # below, because they also reset the verbosity and the output setting.
+    mtc.clear()
+    mtsc.clear()
 
     mtc.set_verbose(min(verbose, 2))
 

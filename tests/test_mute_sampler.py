@@ -9,7 +9,11 @@ import numpy as np
 import pytest
 
 from revertex.cli import cli
-from revertex.generators.mute_sampler import _MUON_MASS_KEV, _convert
+from revertex.generators.mute_sampler import (
+    _MUON_MASS_KEV,
+    _convert,
+    generate_mute_primaries,
+)
 
 # the fields of mute_sampler.sampling.Muons that revertex reads
 Muons = namedtuple(
@@ -156,6 +160,28 @@ def test_cli_mute_sample(tmptestdir):
     assert misc.normalisation.value == pytest.approx(0.1023)
     assert misc.live_time.value == pytest.approx(500 / 0.1023)
     assert misc.seed.value == 42
+
+
+def test_cli_mute_sample_draws_seed(tmptestdir):
+    """Without --seed, a seed is drawn and written to the file."""
+    out_file = str(tmptestdir / "test_mute_no_seed.lh5")
+
+    with patch("revertex.generators.mute_sampler._sample", side_effect=_fake_sample):
+        cli(["mute-sample", "-o", out_file, "-n", "10"])
+
+    seed = lh5.read("misc", out_file).seed.value
+    assert 0 <= seed < 2**32
+
+
+def test_mute_sample_without_seed(tmptestdir):
+    """The Python interface works without a seed, like the command line."""
+    out_file = str(tmptestdir / "test_mute_api_no_seed.lh5")
+
+    with patch("revertex.generators.mute_sampler._sample", side_effect=_fake_sample):
+        generate_mute_primaries(10, out_file, seed=None)
+
+    seed = lh5.read("misc", out_file).seed.value
+    assert 0 <= seed < 2**32
 
 
 def test_cli_mute_sample_config_file(tmptestdir):

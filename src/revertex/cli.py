@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import logging
 import random
-import secrets
 
 import dbetto
 import pyg4ometry
@@ -90,11 +89,6 @@ def _mute_options(args: argparse.Namespace) -> dict:
         if options[key] is None:
             msg = f"mute-sample needs {key}. Give it on the command line or in the config file."
             raise ValueError(msg)
-
-    # an unset seed is drawn here, not in the sampler, so that the run reports
-    # it and writes it to the output file. Two runs are then independent.
-    if options["seed"] is None:
-        options["seed"] = secrets.randbelow(2**32)
 
     return options
 
@@ -764,8 +758,9 @@ def cli(args=None) -> None:
     elif args.command == "mute-sample":
         options = _mute_options(args)
 
-        msg = "Generating MUTE-Sampler muon kinematics and vertices to %s with seed %s"
-        log.info(msg, options["out_file"], options["seed"])
+        # the generator draws a seed when there is none, and reports it
+        msg = "Generating MUTE-Sampler muon kinematics and vertices to %s"
+        log.info(msg, options["out_file"])
 
         mute_sampler.generate_mute_primaries(
             n_muons=options["n_events"],
