@@ -4,6 +4,7 @@ import argparse
 import logging
 import random
 
+import dbetto
 import pyg4ometry
 
 from revertex import core, utils
@@ -14,12 +15,82 @@ from revertex.generators import (
     borehole,
     double_beta,
     musun_gs,
+    mute_sampler,
     shell,
     surface,
 )
 from revertex.utils import setup_log
 
 log = logging.getLogger(__name__)
+
+
+# every mute-sample option, as the key of the config file that sets it
+_MUTE_OPTIONS = (
+    "lab",
+    "overburden",
+    "mountain",
+    "vertical_depth",
+    "medium",
+    "density",
+    "scale",
+    "model",
+    "primary_model",
+    "interaction_model",
+    "atmosphere",
+    "location",
+    "month",
+    "volume",
+    "radius",
+    "dimensions",
+    "azimuth_offset",
+    "n_events",
+    "out_file",
+    "seed",
+)
+
+
+def _location(value: str) -> str | tuple[float, float]:
+    """Return a named location, or a latitude and longitude pair in [degrees]."""
+    if "," not in value:
+        return value
+
+    latitude, longitude = value.split(",")
+
+    return (float(latitude), float(longitude))
+
+
+def _mute_options(args: argparse.Namespace) -> dict:
+    """Merge the mute-sample options of the config file and the command line.
+
+    A flag overrides the config file, so a scan over a seed or a density is a
+    loop in the shell and needs no edited file.
+    """
+    options = dict.fromkeys(_MUTE_OPTIONS)
+
+    if args.config is not None:
+        from_file = dbetto.utils.load_dict(args.config)
+
+        unknown = set(from_file) - set(options)
+        if unknown:
+            msg = (
+                f"{', '.join(sorted(unknown))} is not a mute-sample option. "
+                "Run revertex mute-sample --help."
+            )
+            raise ValueError(msg)
+
+        options.update(from_file)
+
+    for key in options:
+        value = getattr(args, key, None)
+        if value is not None:
+            options[key] = value
+
+    for key in ("out_file", "n_events"):
+        if options[key] is None:
+            msg = f"mute-sample needs {key}. Give it on the command line or in the config file."
+            raise ValueError(msg)
+
+    return options
 
 
 def cli(args=None) -> None:
@@ -389,6 +460,124 @@ def cli(args=None) -> None:
         help="Container runtime: 'docker' or 'shifter' (default: auto-detect).",
     )
 
+    mute_sample_parser = subparsers.add_parser(
+        "mute-sample",
+        help="Generate underground muon kinematics using MUTE-Sampler.",
+    )
+    mute_sample_parser.add_argument(
+        "config",
+        nargs="?",
+        type=str,
+        help="A YAML or JSON file of options. Every option below is a key of it, "
+        "written with underscores instead of dashes. A flag overrides the file.",
+    )
+    mute_sample_parser.add_argument(
+        "--out-file",
+        "-o",
+        type=str,
+        help="Path to the output LH5 file.",
+    )
+    mute_sample_parser.add_argument(
+        "--n-events",
+        "-n",
+        type=int,
+        help="Total number of muons to generate (MUTE-Sampler default: 1000000).",
+    )
+    mute_sample_parser.add_argument(
+        "--lab",
+        type=str,
+        help="Name of the laboratory.",
+    )
+    mute_sample_parser.add_argument(
+        "--overburden",
+        type=str,
+        help="The rock above the laboratory, either 'flat' or 'mountain'.",
+    )
+    mute_sample_parser.add_argument(
+        "--mountain",
+        type=str,
+        help="A mountain profile name or file. Required for a mountain overburden.",
+    )
+    mute_sample_parser.add_argument(
+        "--vertical-depth",
+        type=float,
+        help="Vertical depth [km.w.e.]. Used for a flat overburden.",
+    )
+    mute_sample_parser.add_argument(
+        "--medium",
+        type=str,
+        help="The rock or water above the laboratory.",
+    )
+    mute_sample_parser.add_argument(
+        "--density",
+        type=float,
+        help="Density of the medium [g cm^-3].",
+    )
+    mute_sample_parser.add_argument(
+        "--scale",
+        type=float,
+        help="Scale every slant depth. This is how a density uncertainty enters "
+        "(default: 1).",
+    )
+    mute_sample_parser.add_argument(
+        "--model",
+        type=str,
+        help="Surface flux model, either 'daemonflux' or 'mceq' "
+        "(MUTE-Sampler default: daemonflux).",
+    )
+    mute_sample_parser.add_argument(
+        "--primary-model",
+        type=str,
+        help="The primary cosmic ray flux model in MCEq, such as gsf, h3a or gst3.",
+    )
+    mute_sample_parser.add_argument(
+        "--interaction-model",
+        type=str,
+        help="The hadronic interaction model in MCEq, such as sibyll23c, qgsjetii04, "
+        "eposlhc or dpmjetiii191.",
+    )
+    mute_sample_parser.add_argument(
+        "--atmosphere",
+        type=str,
+        help="Use msis00 for seasonal variations and corsika otherwise.",
+    )
+    mute_sample_parser.add_argument(
+        "--location",
+        type=_location,
+        help="A name such as USStd or SanGrasso, or a latitude and longitude as "
+        "lat,lon in [degrees].",
+    )
+    mute_sample_parser.add_argument(
+        "--month",
+        type=str,
+        help="Only with the msis00 atmosphere.",
+    )
+    mute_sample_parser.add_argument(
+        "--volume",
+        type=str,
+        choices=["sphere", "cuboid"],
+        help="Shape of the sampling surface (MUTE-Sampler default: sphere).",
+    )
+    mute_sample_parser.add_argument(
+        "--radius",
+        type=float,
+        help="Radius of the sampling sphere [cm] (MUTE-Sampler default: 1000).",
+    )
+    mute_sample_parser.add_argument(
+        "--dimensions",
+        type=float,
+        nargs=3,
+        help="Side lengths of the sampling cuboid [cm] "
+        "(MUTE-Sampler default: 1000 1000 1000).",
+    )
+    mute_sample_parser.add_argument(
+        "--azimuth-offset",
+        type=float,
+        help="Angle [degrees] added to the map azimuth to give the azimuth of the "
+        "simulation (MUTE-Sampler default: 0). It turns the mountain to face the "
+        "right way, so the default is almost certainly wrong for a real geometry.",
+    )
+
     axion_parser = subparsers.add_parser(
         "axion-kin",
         help="Axion interaction to simulate: axioelectric (e-), compton (e- + gamma), "
@@ -565,6 +754,37 @@ def cli(args=None) -> None:
         else:
             msg = f"Invalid value for --default-dimensions: {args.default_dimensions}. Valid options are: {', '.join(musun_gs.DEFAULT_DIMENSIONS.keys())}, custom."
             raise ValueError(msg)
+
+    elif args.command == "mute-sample":
+        options = _mute_options(args)
+
+        # the generator draws a seed when there is none, and reports it
+        msg = "Generating MUTE-Sampler muon kinematics and vertices to %s"
+        log.info(msg, options["out_file"])
+
+        mute_sampler.generate_mute_primaries(
+            n_muons=options["n_events"],
+            out_file=options["out_file"],
+            seed=options["seed"],
+            lab=options["lab"],
+            overburden=options["overburden"],
+            mountain=options["mountain"],
+            vertical_depth=options["vertical_depth"],
+            medium=options["medium"],
+            density=options["density"],
+            scale=options["scale"] if options["scale"] is not None else 1.0,
+            volume=options["volume"],
+            radius=options["radius"],
+            dimensions=options["dimensions"],
+            azimuth_offset=options["azimuth_offset"],
+            verbose=args.verbose,
+            model=options["model"],
+            primary_model=options["primary_model"],
+            interaction_model=options["interaction_model"],
+            atmosphere=options["atmosphere"],
+            location=options["location"],
+            month=options["month"],
+        )
 
     elif args.command == "hpge-borehole-pos":
         msg = "Generating points on the HPGes boreholes for \n"

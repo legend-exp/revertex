@@ -42,6 +42,11 @@ modules under `src/revertex/generators/`.
   - `double_beta.py` contains the implementation of a double-beta decay
     generator (two electrons from a 2D energy spectrum, or two electrons and a
     photon from a 3D spectrum).
+  - `musun_gs.py` contains the implementation of the musun-gs wrapper, which
+    samples atmospheric muons in a container.
+  - `mute_sampler.py` contains the implementation of the MUTE-Sampler wrapper,
+    which samples underground muons from the MUTE flux.
+  - `axion.py` contains the implementation of an axion interaction generator.
 - position generators:
   - `borehole.py` sampling on the borehole of a HPGe
   - `surface.py` sampling on the surface of a HPGe

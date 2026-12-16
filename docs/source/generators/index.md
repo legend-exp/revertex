@@ -6,7 +6,8 @@ This section documents the generators.
 :maxdepth: 1
 
 Alpha-n wrapper <alpha_n>
-Atmospheric muon generator (musun-gs) <musun_gs>
+Underground muon generator (musun-gs) <musun_gs>
+Underground muon generator (MUTE-Sampler) <mute_sampler>
 Axion interaction generator <axion>
 Double-beta decay generator <double_beta>
 ```

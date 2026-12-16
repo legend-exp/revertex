@@ -13,6 +13,14 @@ Python tests are stored in `tests/` and managed with Pytest. Run all tests with
   `src/revertex/generators/beta.py`.
 - `test_double_beta.py`: tests for the double-beta decay generator in
   `src/revertex/generators/double_beta.py`.
+- `test_musun_gs.py`: tests for the musun-gs wrapper in
+  `src/revertex/generators/musun_gs.py`. The container is mocked, so the tests
+  need no container runtime.
+- `test_mute_sampler.py`: tests for the MUTE-Sampler wrapper in
+  `src/revertex/generators/mute_sampler.py`. The sampling is mocked, so the
+  tests need no MUTE calculation and no MUTE data files.
+- `test_axion.py`: tests for the axion interaction generator in
+  `src/revertex/generators/axion.py`.
 - `test_borehole.py`: tests for the borehole position generator in
   `src/revertex/generators/borehole.py`.
 - `test_surface.py`: tests for the surface position generator in
